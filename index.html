@@ -3879,6 +3879,22 @@ try {
       var dt = new DataTransfer(); dt.items.add(files[0]); input.files = dt.files;
       input.dispatchEvent(new Event("change", { bubbles: true }));
       try { panel.scrollIntoView({ block: "start" }); } catch (e) {}
+      var sub = document.getElementById("up-submit"), ann = document.getElementById("up-cancel"), frm = document.getElementById("upload-form");
+      if (!ann && sub) {
+        ann = document.createElement("button");
+        ann.type = "button"; ann.id = "up-cancel"; ann.className = "btn ghost wide"; ann.textContent = "Annuler";
+        sub.parentNode.insertBefore(ann, sub.nextSibling);
+        ann.addEventListener("click", function () {
+          try { input.value = ""; } catch (e) {}
+          input.dispatchEvent(new Event("change", { bubbles: true }));
+          var pi = document.getElementById("pick-info"); if (pi) pi.textContent = "";
+          ann.hidden = true;
+          if (!panel.hidden) tog.click();
+          showToast("Ajout annulé. Rien n'a été enregistré.");
+        });
+        if (frm) frm.addEventListener("submit", function () { ann.hidden = true; }, true);
+      }
+      if (ann) ann.hidden = false;
       showToast(files.length > 1
         ? "Premier document reçu (un seul à la fois). Choisissez le profil et le type, puis touchez Enregistrer."
         : "Document reçu. Choisissez le profil et le type, puis touchez Enregistrer.");
