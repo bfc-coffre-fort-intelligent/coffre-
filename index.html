@@ -1071,18 +1071,11 @@ try {
     sheet.hidden = true;
     document.body.appendChild(sheet);
   }
-  var PAGE = 30, qNow = "", hasMore = false, stats = null, timer = null;
-  async function load(q, more) {
-    qNow = q || "";
-    var r = await db.rpc("admin_clients_page", { p_q: qNow, p_limit: PAGE, p_offset: more ? clients.length : 0 });
+  async function load() {
+    var r = await db.rpc("admin_lister_clients");
     if (r.error) { showToast("Accès refusé ou erreur."); return false; }
-    var d = r.data || [];
-    clients = more ? clients.concat(d) : d;
-    hasMore = d.length === PAGE;
-    if (!more) {
-      try { var rs = await db.rpc("admin_stats"); stats = (rs && !rs.error && rs.data) ? rs.data : null; } catch (e) { stats = null; }
-      try { var rc = await db.rpc("admin_compteurs"); cnt = (rc && !rc.error && rc.data) ? rc.data : []; } catch (e) { cnt = []; }
-    }
+    clients = r.data || [];
+    try { var rc = await db.rpc("admin_compteurs"); cnt = (rc && !rc.error && rc.data) ? rc.data : []; } catch (e) { cnt = []; }
     return true;
   }
   function cntHtml() {
@@ -1098,17 +1091,18 @@ try {
       '<table style="width:100%;font-size:13px;margin-top:6px;text-align:center"><tr style="color:var(--muted)"><th>Jour</th><th>Visites</th><th>Clics</th><th>Comptes</th></tr>' + rows + '</table></div>';
   }
   function renderList(filter) {
-    var n = { total: clients.length, actif: 0, retard: 0 };
-    if (stats) { n.total = stats.total; n.actif = stats.actifs; n.retard = stats.retard; }
-    else clients.forEach(function (c) {
+    var f = (filter || "").trim().toLowerCase();
+    var n = { essai: 0, actif: 0, retard: 0 };
+    clients.forEach(function (c) {
       var dd = daysLeft(c.echeance);
-      if (c.statut === "actif") n.actif++;
+      if (c.statut === "essai") n.essai++;
+      else if (c.statut === "actif") n.actif++;
       if ((c.statut === "essai" || c.statut === "actif") && dd !== null && dd < 0) n.retard++;
     });
-    var rows = clients;
+    var rows = clients.filter(function (c) { return !f || String(c.email || "").toLowerCase().indexOf(f) >= 0; });
     sheet.innerHTML =
       '<div class="in"><h2>Administration</h2>' +
-      '<div class="stats"><div class="stat"><b>' + n.total + '</b><span>comptes</span></div>' +
+      '<div class="stats"><div class="stat"><b>' + clients.length + '</b><span>comptes</span></div>' +
       '<div class="stat"><b>' + n.actif + '</b><span>actifs</span></div>' +
       '<div class="stat"><b>' + n.retard + '</b><span>échéance dépassée</span></div></div>' +
       cntHtml() +
@@ -1120,23 +1114,12 @@ try {
         return '<li><button class="cl" type="button" data-i="' + clients.indexOf(c) + '"><span class="em">' + esc(c.email) + '</span>' +
           '<span class="sub">' + esc(ST[c.statut] || c.statut) + ' · +' + (c.espace_extra_go || 0) + ' Go · échéance ' + fmtDate(c.echeance) + note + '</span></button></li>';
       }).join("") : '<li class="sub">Aucun client.</li>') + '</ul>' +
-      (hasMore ? '<button id="adm-more" class="btn ghost wide" type="button">Voir plus de clients</button>' : '') +
       '<button id="adm-close" class="btn ghost wide" type="button">Fermer</button></div>';
     var q = sheet.querySelector("#adm-q");
     q.addEventListener("input", function () {
-      var v = q.value.trim();
-      clearTimeout(timer);
-      timer = setTimeout(async function () {
-        if (!(await load(v))) return;
-        var pos = q.selectionStart;
-        renderList(v);
-        var q2 = sheet.querySelector("#adm-q"); q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (e) {}
-      }, 350);
-    });
-    var more = sheet.querySelector("#adm-more");
-    if (more) more.addEventListener("click", async function () {
-      more.disabled = true; more.textContent = "Chargement…";
-      if (await load(qNow, true)) renderList(qNow); else { more.disabled = false; more.textContent = "Voir plus de clients"; }
+      var v = q.value, pos = q.selectionStart;
+      renderList(v);
+      var q2 = sheet.querySelector("#adm-q"); q2.focus(); try { q2.setSelectionRange(pos, pos); } catch (e) {}
     });
     sheet.querySelector("#adm-close").addEventListener("click", function () { sheet.hidden = true; });
     Array.prototype.forEach.call(sheet.querySelectorAll("button.cl"), function (b) {
@@ -1179,7 +1162,7 @@ try {
       var r2 = await db.rpc("admin_prolonger_essai", { p_email: c.email, p_jours: 7 });
       if (r2.error) { pr.disabled = false; showToast("Échec : " + (r2.error.message || "erreur")); return; }
       showToast("Essai prolongé de 7 jours pour " + c.email);
-      await load("");
+      await load();
       renderList("");
     });
     var ok = sheet.querySelector("#adm-ok");
@@ -1194,7 +1177,7 @@ try {
       });
       if (r.error) { ok.disabled = false; ok.textContent = "Paiement reçu"; showToast("Échec : " + (r.error.message || "erreur")); return; }
       showToast("Paiement enregistré pour " + c.email);
-      await load("");
+      await load();
       renderList("");
     });
   }
@@ -1237,7 +1220,7 @@ try {
     ensureSheet();
     sheet.hidden = false;
     sheet.innerHTML = '<div class="in"><h2>Administration</h2><p class="sub">Chargement…</p></div>';
-    if (await load("")) renderList(""); else sheet.hidden = true;
+    if (await load()) renderList(""); else sheet.hidden = true;
   }
   function addButton() {
     if (document.getElementById("adm-open")) return;
@@ -3847,6 +3830,61 @@ try {
   setLang(lang);
   window.__bfcLang = function () { return lang; };
   window.__bfcTr = trs;
+})();
+</script>
+<script>
+/* Réception d'un document partagé depuis le téléphone (Partager > BFC Safe). Le fichier est mis dans le formulaire d'ajout :
+   le client choisit lui-même le profil et le type, puis touche « Enregistrer ». Rien n'est enregistré tout seul. */
+(function () {
+  var NOM = "bfc-partage";
+  function vider() { try { return caches.delete(NOM); } catch (e) { return Promise.resolve(); } }
+  var m = /[?&]partage=(\d+)/.exec(location.search);
+  if (!m) { vider(); return; }
+  var nb = Number(m[1]) || 0, essais = 0, tt = null;
+  var appView = document.getElementById("app-view");
+  function showToast(t) {
+    var el = document.getElementById("toast"); if (!el) return;
+    el.textContent = t; el.hidden = false; clearTimeout(tt);
+    tt = setTimeout(function () { el.hidden = true; }, 6000);
+  }
+  function nettoyerUrl() { try { history.replaceState(null, "", location.pathname); } catch (e) {} }
+  if (!nb) { nettoyerUrl(); showToast("Aucun document reçu. Réessayez le partage."); return; }
+  async function prendre() {
+    var c = await caches.open(NOM), ks = await c.keys(), out = [];
+    ks.sort(function (a, b) { return a.url < b.url ? -1 : 1; });
+    for (var i = 0; i < ks.length; i++) {
+      var resp = await c.match(ks[i]); if (!resp) continue;
+      var blob = await resp.blob(), nom = "document";
+      try { nom = decodeURIComponent(resp.headers.get("X-Nom") || "document"); } catch (e) {}
+      out.push(new File([blob], nom, { type: blob.type || "application/octet-stream" }));
+    }
+    return out;
+  }
+  async function lancer() {
+    var panel = document.getElementById("upload-panel"), tog = document.getElementById("toggle-add"), input = document.getElementById("file");
+    if (!appView || appView.hidden || !panel || !tog || !input) {
+      if (++essais > 1200) { vider(); nettoyerUrl(); return; }
+      if (essais === 6) showToast("Connectez-vous pour enregistrer le document reçu.");
+      setTimeout(lancer, 500); return;
+    }
+    nettoyerUrl();
+    if (tog.disabled) { vider(); showToast("Votre compte est en lecture seule : l'ajout est impossible pour le moment."); return; }
+    var files = [];
+    try { files = await prendre(); } catch (e) {}
+    await vider();
+    if (!files.length) { showToast("Le document n'a pas pu être reçu. Réessayez le partage."); return; }
+    if (files[0].size > 50 * 1048576) { showToast("Ce fichier dépasse 50 Mo : il est trop lourd."); return; }
+    if (panel.hidden) tog.click();
+    try {
+      var dt = new DataTransfer(); dt.items.add(files[0]); input.files = dt.files;
+      input.dispatchEvent(new Event("change", { bubbles: true }));
+      try { panel.scrollIntoView({ block: "start" }); } catch (e) {}
+      showToast(files.length > 1
+        ? "Premier document reçu (un seul à la fois). Choisissez le profil et le type, puis touchez Enregistrer."
+        : "Document reçu. Choisissez le profil et le type, puis touchez Enregistrer.");
+    } catch (e) { showToast("Le document n'a pas pu être ajouté. Utilisez « Ajouter un document »."); }
+  }
+  lancer();
 })();
 </script>
 

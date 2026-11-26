@@ -9,8 +9,46 @@
   "background_color": "#12372A",
   "theme_color": "#12372A",
   "icons": [
-    { "src": "bfc-icone-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
-    { "src": "bfc-icone-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
-    { "src": "bfc-icone-masquable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
-  ]
+    {
+      "src": "bfc-icone-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "bfc-icone-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "bfc-icone-masquable-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "share_target": {
+    "action": "./partage",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "fichiers",
+          "accept": [
+            "image/*",
+            "application/pdf",
+            ".pdf",
+            ".doc",
+            ".docx",
+            ".xls",
+            ".xlsx",
+            ".txt",
+            "video/*"
+          ]
+        }
+      ]
+    }
+  }
 }

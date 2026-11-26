@@ -1,6 +1,6 @@
-/* BFC Safe : service worker v3. L'application s'ouvre tout de suite depuis la mémoire du téléphone,
+/* BFC Safe : service worker v4. L'application s'ouvre tout de suite depuis la mémoire du téléphone,
    puis se met à jour en arrière-plan quand le réseau répond. Les données (documents, comptes) ne sont jamais mises en cache ici. */
-var CACHE = "bfc-shell-v3";
+var CACHE = "bfc-shell-v4";
 var CDN = [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
   "https://cdn.jsdelivr.net/npm/tus-js-client@4.1.0/dist/tus.min.js"
@@ -16,8 +16,23 @@ self.addEventListener("activate", function (e) {
     return Promise.all(ks.filter(function (k) { return k !== CACHE; }).map(function (k) { return caches.delete(k); }));
   }).then(function () { return self.clients.claim(); }));
 });
+/* Partage depuis le téléphone (bouton « Partager » > BFC Safe) : on garde le fichier quelques instants
+   sur l'appareil, puis la page l'ajoute au formulaire et vide cette mémoire. Rien n'est envoyé sur Internet ici. */
+function recevoirPartage(r) {
+  return r.formData().then(function (fd) {
+    var files = fd.getAll("fichiers").filter(function (f) { return f && typeof f === "object" && f.size > 0; });
+    return caches.open("bfc-partage").then(function (c) {
+      return c.keys().then(function (ks) { return Promise.all(ks.map(function (k) { return c.delete(k); })); }).then(function () {
+        return Promise.all(files.map(function (f, i) {
+          return c.put("./partage-" + i, new Response(f, { headers: { "Content-Type": f.type || "application/octet-stream", "X-Nom": encodeURIComponent(f.name || "document") } }));
+        }));
+      });
+    }).then(function () { return Response.redirect(new URL("./?partage=" + files.length, self.registration.scope).href, 303); });
+  }).catch(function () { return Response.redirect(new URL("./", self.registration.scope).href, 303); });
+}
 self.addEventListener("fetch", function (e) {
   var r = e.request;
+  if (r.method === "POST" && new URL(r.url).pathname.slice(-8) === "/partage") { e.respondWith(recevoirPartage(r)); return; }
   if (r.method !== "GET") return;
   var u = new URL(r.url);
   var isCdn = u.hostname === "cdn.jsdelivr.net";
