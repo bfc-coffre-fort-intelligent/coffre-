@@ -1108,7 +1108,7 @@ try {
       '<div class="stat"><b>' + n.retard + '</b><span>échéance dépassée</span></div></div>' +
       cntHtml() +
       '<button id="adm-acc" class="btn ghost wide" type="button">Demandes d\'accès (personne de confiance)</button>' +
-      '<button id="adm-eco" class="btn ghost wide" type="button">Écoles (établissements)</button>' +
+      '<button id="adm-eco" class="btn ghost wide" type="button">Organisations partenaires (écoles, assurances, banques)</button>' +
       '<input id="adm-q" type="search" placeholder="Chercher un e-mail" value="' + esc(filter || "") + '">' +
       '<ul>' + (rows.length ? rows.map(function (c, i) {
         var d = daysLeft(c.echeance), note = "";
@@ -1185,7 +1185,7 @@ try {
     });
   }
 
-  /* --- Écoles (établissements) : contrats par paliers, payés par l'école --- */
+  /* --- Organisations partenaires (écoles, assurances, banques) : contrats par paliers, payés par l'école --- */
   var PRIX_PALIER = { 50: 125000, 100: 200000, 200: 350000 };
   function libPalier(p) { return p + " comptes" + (PRIX_PALIER[p] ? " (" + fmtF(PRIX_PALIER[p]) + " par trimestre)" : " (sur devis)"); }
   function optsPalier(sel) {
@@ -1194,18 +1194,24 @@ try {
     l.sort(function (a, b) { return a - b; });
     return l.map(function (p) { return '<option value="' + p + '"' + (p === sel ? " selected" : "") + ">" + libPalier(p) + "</option>"; }).join("");
   }
+  var TYPE_LIB = { ecole: "école", assurance: "compagnie d'assurances", banque: "banque", autre: "autre organisation" };
+  function optsType(sel) {
+    return [["ecole", "École / établissement scolaire"], ["assurance", "Compagnie d'assurances"], ["banque", "Banque"], ["autre", "Autre organisation"]].map(function (t) {
+      return '<option value="' + t[0] + '"' + (t[0] === sel ? " selected" : "") + ">" + t[1] + "</option>";
+    }).join("");
+  }
   function inDays(n) { var d = new Date(Date.now() + n * 86400000); return d.getFullYear() + "-" + ("0" + (d.getMonth() + 1)).slice(-2) + "-" + ("0" + d.getDate()).slice(-2); }
   async function renderEcoles() {
-    sheet.innerHTML = '<div class="in"><h2>Écoles</h2><p class="sub">Chargement…</p></div>';
+    sheet.innerHTML = '<div class="in"><h2>Organisations</h2><p class="sub">Chargement…</p></div>';
     var r = await db.rpc("admin_lister_ecoles");
     if (r.error) { showToast("Écoles indisponibles : " + (r.error.message || "erreur")); renderList(""); return; }
     var rows = r.data || [];
-    sheet.innerHTML = '<div class="in"><h2>Écoles</h2>' +
-      '<button id="eco-new" class="btn wide" type="button">Nouvelle école</button>' +
+    sheet.innerHTML = '<div class="in"><h2>Organisations</h2>' +
+      '<button id="eco-new" class="btn wide" type="button">Nouvelle organisation</button>' +
       '<ul>' + (rows.length ? rows.map(function (e, i) {
         return '<li><button class="cl" type="button" data-e="' + i + '"><span class="em">' + esc(e.nom) + '</span>' +
-          '<span class="sub">' + e.inscrits + ' / ' + e.palier + ' comptes · codes libres : ' + e.codes_libres + ' · utilisés : ' + e.codes_utilises + ' · jusqu\'au ' + fmtDate(e.echeance) + (e.actif ? "" : " · désactivée") + '</span></button></li>';
-      }).join("") : '<li class="sub">Aucune école pour le moment.</li>') + '</ul>' +
+          '<span class="sub">' + esc(TYPE_LIB[e.type] || "école") + ' · ' + e.inscrits + ' / ' + e.palier + ' comptes · codes libres : ' + e.codes_libres + ' · utilisés : ' + e.codes_utilises + ' · jusqu\'au ' + fmtDate(e.echeance) + (e.actif ? "" : " · désactivée") + '</span></button></li>';
+      }).join("") : '<li class="sub">Aucune organisation pour le moment.</li>') + '</ul>' +
       '<button id="eco-back" class="btn ghost wide" type="button">Retour</button></div>';
     sheet.querySelector("#eco-back").addEventListener("click", function () { renderList(""); });
     sheet.querySelector("#eco-new").addEventListener("click", function () { renderEcoleNew(); });
@@ -1214,25 +1220,26 @@ try {
     });
   }
   function renderEcoleNew() {
-    sheet.innerHTML = '<div class="in"><h2>Nouvelle école</h2>' +
-      '<div><label for="eco-nom">Nom de l\'école</label><input id="eco-nom" type="text" autocomplete="off"></div>' +
+    sheet.innerHTML = '<div class="in"><h2>Nouvelle organisation</h2>' +
+      '<div><label for="eco-nom">Nom de l\'organisation (école, compagnie, banque…)</label><input id="eco-nom" type="text" autocomplete="off"></div>' +
+      '<div><label for="eco-typ">Type</label><select id="eco-typ">' + optsType("ecole") + '</select></div>' +
       '<div><label for="eco-pal">Palier</label><select id="eco-pal">' + optsPalier(100) + '</select></div>' +
       '<div><label for="eco-ech">Valable jusqu\'au</label><input id="eco-ech" type="date" value="' + inDays(90) + '"></div>' +
       '<div><label for="eco-go">Espace en plus par compte (Go, 0 si aucun)</label><input id="eco-go" type="number" inputmode="numeric" min="0" value="0"></div>' +
-      '<button id="eco-ok" class="btn wide" type="button">Créer l\'école</button>' +
+      '<button id="eco-ok" class="btn wide" type="button">Créer l\'organisation</button>' +
       '<button id="eco-back" class="btn ghost wide" type="button">Retour</button></div>';
     sheet.querySelector("#eco-back").addEventListener("click", function () { renderEcoles(); });
     var ok = sheet.querySelector("#eco-ok");
     ok.addEventListener("click", async function () {
-      var nom = sheet.querySelector("#eco-nom").value.trim();
+      var nom = sheet.querySelector("#eco-nom").value.trim(), typ = sheet.querySelector("#eco-typ").value;
       var pal = Number(sheet.querySelector("#eco-pal").value), ech = sheet.querySelector("#eco-ech").value, go = Math.max(0, Math.round(Number(sheet.querySelector("#eco-go").value) || 0));
-      if (!nom) { showToast("Écrivez le nom de l'école."); return; }
+      if (!nom) { showToast("Écrivez le nom de l'organisation."); return; }
       if (!ech) { showToast("Choisissez la date de fin."); return; }
-      if (!window.confirm("Créer l'école « " + nom + " » (" + pal + " comptes, jusqu'au " + fmtDate(ech) + ") ? Vous générerez ensuite ses codes personnels.")) return;
+      if (!window.confirm("Créer « " + nom + " » (" + TYPE_LIB[typ] + ", " + pal + " comptes, jusqu'au " + fmtDate(ech) + ") ? Vous générerez ensuite ses codes personnels.")) return;
       ok.disabled = true;
-      var r = await db.rpc("admin_creer_ecole", { p_nom: nom, p_palier: pal, p_echeance: ech, p_espace_extra_go: go });
+      var r = await db.rpc("admin_creer_ecole", { p_nom: nom, p_palier: pal, p_echeance: ech, p_espace_extra_go: go, p_type: typ });
       if (r.error) { ok.disabled = false; showToast("Échec : " + (r.error.message || "erreur")); return; }
-      showToast("École créée. Ouvrez-la pour générer ses codes.");
+      showToast("Organisation créée. Ouvrez-la pour générer ses codes.");
       renderEcoles();
     });
   }
@@ -2022,7 +2029,7 @@ try {
     box.id = "signup-consents";
     box.hidden = true;
     box.innerHTML =
-      '<label for="ecole-code" style="margin-top:12px">Code d\'accès donné par l\'école <em>(facultatif)</em></label>' +
+      '<label for="ecole-code" style="margin-top:12px">Code d\'accès donné par votre école, compagnie d\'assurances ou banque <em>(facultatif)</em></label>' +
       '<input id="ecole-code" type="text" autocomplete="off" autocapitalize="characters" maxlength="24" placeholder="Ex. K7XM-92QP">' +
       '<label class="chk"><input type="checkbox" id="cgu-chk"><span>J\'accepte les ' + LINKS + '. <em>(obligatoire)</em></span></label>' +
       '<label class="chk"><input type="checkbox" id="ia-chk"><span>' + IA_TXT + ' <em>(facultatif)</em></span></label>';
@@ -4046,14 +4053,14 @@ try {
   var tt = null;
   function toast(t) { var el = $("toast"); if (!el) return; el.textContent = t; el.hidden = false; clearTimeout(tt); tt = setTimeout(function () { el.hidden = true; }, 6000); }
   var MSG = {
-    ok: "Votre école vous offre l'abonnement. Votre espace est activé.",
-    inconnu: "Ce code d'école n'existe pas ou n'est plus actif. Vérifiez-le auprès de votre école.",
-    expire: "Le contrat de cette école est terminé. Contactez votre école.",
-    complet: "Cette école a atteint son nombre de comptes. Contactez votre école.",
-    deja: "Votre compte est déjà rattaché à une école.",
-    utilise: "Ce code a déjà été utilisé. Demandez un nouveau code à votre école.",
-    trop: "Trop d'essais. Réessayez dans une heure ou contactez votre école.",
-    aucun: "Aucun code d'école à appliquer."
+    ok: "Votre abonnement est offert. Votre espace est activé.",
+    inconnu: "Ce code n'existe pas ou n'est plus actif. Vérifiez-le auprès de l'organisation qui vous l'a remis.",
+    expire: "L'offre liée à ce code est terminée. Contactez l'organisation qui vous l'a remis.",
+    complet: "Le nombre de comptes prévu est atteint. Contactez l'organisation qui vous a remis ce code.",
+    deja: "Votre compte bénéficie déjà d'un abonnement offert.",
+    utilise: "Ce code a déjà été utilisé. Demandez un nouveau code à l'organisation qui vous l'a remis.",
+    trop: "Trop d'essais. Réessayez dans une heure ou contactez l'organisation qui vous a remis le code.",
+    aucun: "Aucun code à appliquer."
   };
   async function afficher() {
     var tools = document.querySelector("#app-view .tools"); if (!tools) return;
@@ -4063,14 +4070,15 @@ try {
     bar = document.createElement("div"); bar.id = "ecole-bar";
     bar.style.cssText = "margin:10px 0;padding:10px 14px;border-radius:12px;font-size:15px;line-height:1.45;border:1px solid var(--line);background:#fff";
     if (e) {
-      bar.innerHTML = "Abonnement offert par <b>" + esc(e.nom) + "</b> jusqu'au " + fd(e.echeance) + ".";
+      var par = { ecole: "l'école ", assurance: "la compagnie d'assurances ", banque: "la banque " }[e.type] || "";
+      bar.innerHTML = "Abonnement offert par " + par + "<b>" + esc(e.nom) + "</b> jusqu'au " + fd(e.echeance) + ".";
     } else {
-      bar.innerHTML = '<button type="button" id="ecole-add" style="background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;font:inherit;font-size:14px;min-height:44px;cursor:pointer">J\'ai un code d\'école</button>';
+      bar.innerHTML = '<button type="button" id="ecole-add" style="background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;font:inherit;font-size:14px;min-height:44px;cursor:pointer">J\'ai un code d\'accès (école, assurance, banque)</button>';
     }
     tools.parentNode.insertBefore(bar, tools);
     var b = $("ecole-add");
     if (b) b.addEventListener("click", async function () {
-      var c = window.prompt("Tapez le code donné par votre école :");
+      var c = window.prompt("Tapez le code d'accès qui vous a été remis :");
       if (!c || !c.trim()) return;
       var r2 = await db().rpc("rattacher_ecole", { p_code: c.trim() });
       var res = r2 && !r2.error ? r2.data : "erreur";
