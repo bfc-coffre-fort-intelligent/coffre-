@@ -1204,7 +1204,7 @@ try {
       '<button id="eco-new" class="btn wide" type="button">Nouvelle école</button>' +
       '<ul>' + (rows.length ? rows.map(function (e, i) {
         return '<li><button class="cl" type="button" data-e="' + i + '"><span class="em">' + esc(e.nom) + '</span>' +
-          '<span class="sub">Code ' + esc(e.code) + ' · ' + e.inscrits + ' / ' + e.palier + ' comptes · jusqu\'au ' + fmtDate(e.echeance) + (e.actif ? "" : " · code désactivé") + '</span></button></li>';
+          '<span class="sub">' + e.inscrits + ' / ' + e.palier + ' comptes · codes libres : ' + e.codes_libres + ' · utilisés : ' + e.codes_utilises + ' · jusqu\'au ' + fmtDate(e.echeance) + (e.actif ? "" : " · désactivée") + '</span></button></li>';
       }).join("") : '<li class="sub">Aucune école pour le moment.</li>') + '</ul>' +
       '<button id="eco-back" class="btn ghost wide" type="button">Retour</button></div>';
     sheet.querySelector("#eco-back").addEventListener("click", function () { renderList(""); });
@@ -1216,7 +1216,6 @@ try {
   function renderEcoleNew() {
     sheet.innerHTML = '<div class="in"><h2>Nouvelle école</h2>' +
       '<div><label for="eco-nom">Nom de l\'école</label><input id="eco-nom" type="text" autocomplete="off"></div>' +
-      '<div><label for="eco-code">Code à donner aux parents (4 à 24 lettres ou chiffres)</label><input id="eco-code" type="text" autocomplete="off" autocapitalize="characters" maxlength="24" placeholder="Ex. PALMIERS27"></div>' +
       '<div><label for="eco-pal">Palier</label><select id="eco-pal">' + optsPalier(100) + '</select></div>' +
       '<div><label for="eco-ech">Valable jusqu\'au</label><input id="eco-ech" type="date" value="' + inDays(90) + '"></div>' +
       '<div><label for="eco-go">Espace en plus par compte (Go, 0 si aucun)</label><input id="eco-go" type="number" inputmode="numeric" min="0" value="0"></div>' +
@@ -1225,16 +1224,15 @@ try {
     sheet.querySelector("#eco-back").addEventListener("click", function () { renderEcoles(); });
     var ok = sheet.querySelector("#eco-ok");
     ok.addEventListener("click", async function () {
-      var nom = sheet.querySelector("#eco-nom").value.trim(), code = sheet.querySelector("#eco-code").value.trim().toUpperCase();
+      var nom = sheet.querySelector("#eco-nom").value.trim();
       var pal = Number(sheet.querySelector("#eco-pal").value), ech = sheet.querySelector("#eco-ech").value, go = Math.max(0, Math.round(Number(sheet.querySelector("#eco-go").value) || 0));
       if (!nom) { showToast("Écrivez le nom de l'école."); return; }
-      if (!/^[A-Z0-9]{4,24}$/.test(code)) { showToast("Le code : 4 à 24 lettres ou chiffres, sans espace ni accent."); return; }
       if (!ech) { showToast("Choisissez la date de fin."); return; }
-      if (!window.confirm("Créer l'école « " + nom + " » (code " + code + ", " + pal + " comptes, jusqu'au " + fmtDate(ech) + ") ?")) return;
+      if (!window.confirm("Créer l'école « " + nom + " » (" + pal + " comptes, jusqu'au " + fmtDate(ech) + ") ? Vous générerez ensuite ses codes personnels.")) return;
       ok.disabled = true;
-      var r = await db.rpc("admin_creer_ecole", { p_nom: nom, p_code: code, p_palier: pal, p_echeance: ech, p_espace_extra_go: go });
-      if (r.error) { ok.disabled = false; showToast(/unique|duplicate/i.test(r.error.message || "") ? "Ce code existe déjà. Choisissez-en un autre." : "Échec : " + (r.error.message || "erreur")); return; }
-      showToast("École créée. Donnez le code " + code + " aux parents.");
+      var r = await db.rpc("admin_creer_ecole", { p_nom: nom, p_palier: pal, p_echeance: ech, p_espace_extra_go: go });
+      if (r.error) { ok.disabled = false; showToast("Échec : " + (r.error.message || "erreur")); return; }
+      showToast("École créée. Ouvrez-la pour générer ses codes.");
       renderEcoles();
     });
   }
@@ -1243,8 +1241,14 @@ try {
     var r = await db.rpc("admin_comptes_ecole", { p_id: e.id });
     var rows = (r && !r.error && r.data) || [];
     sheet.innerHTML = '<div class="in"><h2>' + esc(e.nom) + '</h2>' +
-      '<div class="card"><div class="em">Code : ' + esc(e.code) + '</div>' +
-      '<div class="sub">' + e.inscrits + ' compte(s) sur ' + e.palier + ' · jusqu\'au ' + fmtDate(e.echeance) + ' · +' + (e.espace_extra_go || 0) + ' Go' + (e.actif ? "" : " · code désactivé") + '</div></div>' +
+      '<div class="card"><div class="em">' + e.inscrits + ' compte(s) sur ' + e.palier + '</div>' +
+      '<div class="sub">Jusqu\'au ' + fmtDate(e.echeance) + ' · +' + (e.espace_extra_go || 0) + ' Go · codes libres : ' + e.codes_libres + ' · utilisés : ' + e.codes_utilises + (e.actif ? "" : " · école désactivée") + '</div></div>' +
+      '<div class="card"><div class="em">Codes personnels (un par famille, utilisables une seule fois)</div>' +
+      '<button id="eco-gen" class="btn wide" type="button">Générer les codes manquants</button>' +
+      '<button id="eco-cop" class="btn ghost wide" type="button">Voir et copier les codes libres</button>' +
+      '<div id="eco-codes"></div>' +
+      '<label for="eco-ann">Annuler un code (non utilisé)</label><input id="eco-ann" type="text" autocomplete="off" autocapitalize="characters" placeholder="Ex. K7XM-92QP">' +
+      '<button id="eco-annok" class="btn ghost wide" type="button">Annuler ce code</button></div>' +
       '<div><label for="eco-pal">Palier</label><select id="eco-pal">' + optsPalier(e.palier) + '</select></div>' +
       '<div><label for="eco-ech">Nouvelle date de fin (renouvellement)</label><input id="eco-ech" type="date" value="' + esc(e.echeance) + '"></div>' +
       '<button id="eco-ok" class="btn wide" type="button">Enregistrer le renouvellement</button>' +
@@ -1253,6 +1257,43 @@ try {
       '<ul>' + (rows.length ? rows.map(function (c) { return '<li><div class="card"><span class="em">' + esc(c.email) + '</span><span class="sub">' + esc(ST[c.statut] || c.statut) + ' · échéance ' + fmtDate(c.echeance) + '</span></div></li>'; }).join("") : '<li class="sub">Aucun compte pour le moment.</li>') + '</ul>' +
       '<button id="eco-back" class="btn ghost wide" type="button">Retour</button></div>';
     sheet.querySelector("#eco-back").addEventListener("click", function () { renderEcoles(); });
+    sheet.querySelector("#eco-gen").addEventListener("click", async function () {
+      var reste = e.palier - (e.codes_libres + e.codes_utilises);
+      if (!window.confirm("Générer les codes manquants pour atteindre " + e.palier + " codes ?")) return;
+      var rg = await db.rpc("admin_generer_codes", { p_ecole: e.id });
+      if (rg.error) { showToast("Échec : " + (rg.error.message || "erreur")); return; }
+      showToast(rg.data + " code(s) généré(s).");
+      e.codes_libres += Number(rg.data) || 0;
+      montrerCodes();
+    });
+    sheet.querySelector("#eco-cop").addEventListener("click", function () { montrerCodes(); });
+    async function montrerCodes() {
+      var box = sheet.querySelector("#eco-codes");
+      box.innerHTML = '<p class="sub">Chargement…</p>';
+      var rc = await db.rpc("admin_lister_codes", { p_ecole: e.id });
+      if (rc.error) { box.innerHTML = '<p class="sub">Codes indisponibles.</p>'; return; }
+      var all = rc.data || [], libres = all.filter(function (x) { return !x.utilise_le && !x.annule; }).map(function (x) { return x.code; });
+      var utilises = all.filter(function (x) { return x.utilise_le; });
+      box.innerHTML = '<p class="sub">' + libres.length + ' code(s) libre(s) :</p>' +
+        '<textarea id="eco-txt" readonly rows="' + Math.min(12, Math.max(3, libres.length)) + '" style="width:100%;font:inherit;font-size:16px;padding:10px;border:1.5px solid var(--line);border-radius:10px;box-sizing:border-box"></textarea>' +
+        '<button id="eco-copy" class="btn wide" type="button">Copier les codes libres</button>' +
+        (utilises.length ? '<p class="sub">Codes déjà utilisés :</p><ul>' + utilises.map(function (x) { return '<li><div class="card"><span class="em">' + esc(x.code) + '</span><span class="sub">' + esc(x.email || "") + ' · ' + esc(fmtHist(x.utilise_le)) + '</span></div></li>'; }).join("") + '</ul>' : '');
+      var ta = box.querySelector("#eco-txt"); ta.value = libres.join("\n");
+      box.querySelector("#eco-copy").addEventListener("click", async function () {
+        try { await navigator.clipboard.writeText(ta.value); showToast("Codes copiés. Collez-les dans WhatsApp ou un document."); }
+        catch (err) { ta.focus(); ta.select(); showToast("Sélectionnez le texte puis choisissez Copier."); }
+      });
+    }
+    sheet.querySelector("#eco-annok").addEventListener("click", async function () {
+      var c = sheet.querySelector("#eco-ann").value.trim();
+      if (!c) { showToast("Écrivez le code à annuler."); return; }
+      if (!window.confirm("Annuler le code " + c.toUpperCase() + " ? Il ne pourra plus être utilisé.")) return;
+      var ra = await db.rpc("admin_annuler_code", { p_code: c });
+      if (ra.error) { showToast(/utilise/i.test(ra.error.message || "") ? "Ce code est déjà utilisé : on ne peut pas l'annuler." : "Échec : " + (ra.error.message || "erreur")); return; }
+      showToast("Code annulé. Vous pouvez en générer un autre.");
+      sheet.querySelector("#eco-ann").value = ""; e.codes_libres = Math.max(0, e.codes_libres - 1);
+      montrerCodes();
+    });
     async function save(actif, msg) {
       var pal = Number(sheet.querySelector("#eco-pal").value), ech = sheet.querySelector("#eco-ech").value;
       if (!ech) { showToast("Choisissez la date de fin."); return; }
@@ -1981,8 +2022,8 @@ try {
     box.id = "signup-consents";
     box.hidden = true;
     box.innerHTML =
-      '<label for="ecole-code" style="margin-top:12px">Code de l\'école <em>(facultatif)</em></label>' +
-      '<input id="ecole-code" type="text" autocomplete="off" autocapitalize="characters" maxlength="24" placeholder="Si votre école vous a donné un code">' +
+      '<label for="ecole-code" style="margin-top:12px">Code d\'accès donné par l\'école <em>(facultatif)</em></label>' +
+      '<input id="ecole-code" type="text" autocomplete="off" autocapitalize="characters" maxlength="24" placeholder="Ex. K7XM-92QP">' +
       '<label class="chk"><input type="checkbox" id="cgu-chk"><span>J\'accepte les ' + LINKS + '. <em>(obligatoire)</em></span></label>' +
       '<label class="chk"><input type="checkbox" id="ia-chk"><span>' + IA_TXT + ' <em>(facultatif)</em></span></label>';
     authForm.insertBefore(box, $("auth-submit"));
@@ -4010,6 +4051,8 @@ try {
     expire: "Le contrat de cette école est terminé. Contactez votre école.",
     complet: "Cette école a atteint son nombre de comptes. Contactez votre école.",
     deja: "Votre compte est déjà rattaché à une école.",
+    utilise: "Ce code a déjà été utilisé. Demandez un nouveau code à votre école.",
+    trop: "Trop d'essais. Réessayez dans une heure ou contactez votre école.",
     aucun: "Aucun code d'école à appliquer."
   };
   async function afficher() {
@@ -4040,7 +4083,10 @@ try {
     if (busy || !db() || !user) return; busy = true;
     try {
       var md = user.user_metadata || {};
-      if (md.ecole_code) {
+      var cle = "bfc_ecole_essai_" + user.id, deja = false;
+      try { deja = !!localStorage.getItem(cle); } catch (e) {}
+      if (md.ecole_code && !deja) {
+        try { localStorage.setItem(cle, "1"); } catch (e) {}
         var r = await db().rpc("rattacher_ecole");
         var res = r && !r.error ? r.data : "erreur";
         if (res === "ok") { toast(MSG.ok); setTimeout(function () { location.reload(); }, 1800); return; }
