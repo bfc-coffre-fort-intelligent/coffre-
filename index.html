@@ -298,6 +298,7 @@ input[type=file]{height:auto;padding:10px 12px}
     if (m.indexOf("rate limit") > -1 || m.indexOf("too many") > -1) return "Trop de tentatives. Patientez quelques minutes puis réessayez.";
     if (m.indexOf("already registered") > -1) return "Un compte existe déjà avec cette adresse. Utilisez l'onglet Connexion.";
     if (m.indexOf("failed to fetch") > -1 || m.indexOf("network") > -1) return "Connexion impossible. Vérifiez votre connexion internet.";
+    if (m.indexOf("limite_essai_10") > -1) return "Essai gratuit : 10 documents au maximum. Payez votre abonnement pour en ajouter davantage.";
     if (m.indexOf("row-level security") > -1) return "Accès refusé. Reconnectez-vous puis réessayez.";
     return "Une erreur est survenue : " + msg;
   }
@@ -1001,7 +1002,7 @@ try {
     try {
       try {
         var ab = await db.from("abonnements").select("espace_extra_go,statut");
-        if (ab && !ab.error && ab.data && ab.data.length) { extraGo = Math.max(0, Number(ab.data[0].espace_extra_go) || 0); trial = ab.data[0].statut === "essai"; }
+        if (ab && !ab.error && ab.data && ab.data.length) { extraGo = Math.max(0, Number(ab.data[0].espace_extra_go) || 0); trial = ab.data[0].statut === "essai"; window.__bfcTrial = trial; }
       } catch (e2) {}
       var r = await db.from("documents").select("taille_octets");
       if (r.error || !r.data) return;
@@ -1390,6 +1391,7 @@ try {
   (function () {
   // Essai de 7 jours, lecture seule ensuite : affichage (la vraie règle est appliquée par la base).
   var info = null, canAdd = true, isAdmin = false, banner = null, timer = null, origText = null;
+  window.__bfcLocked = function () { return !canAdd && !isAdmin; };
   function daysLeft(s) {
     if (!s) return null;
     var t = new Date(s + "T00:00:00"), n = new Date(); n.setHours(0, 0, 0, 0);
@@ -1405,17 +1407,17 @@ try {
       if (d >= 0) {
         return { warn: d <= 2, text: d === 0
           ? "Dernier jour de votre essai gratuit. Ensuite, le compte passe en lecture seule tant que l'abonnement n'est pas payé."
-          : "Essai gratuit : il vous reste " + plural(d, "jour") + " (jusqu'au " + fmtDate(info.echeance) + "). Ensuite, le compte passe en lecture seule tant que l'abonnement n'est pas payé." };
+          : "Essai gratuit : il vous reste " + plural(d, "jour") + " (jusqu'au " + fmtDate(info.echeance) + "). 10 documents au maximum pendant l'essai. Ensuite, le compte passe en lecture seule tant que l'abonnement n'est pas payé." };
       }
-      return { warn: true, text: "Votre essai est terminé. Vous pouvez voir et télécharger vos documents, mais plus en ajouter. Payez votre abonnement pour tout réactiver." };
+      return { warn: true, text: "Votre essai est terminé. Vous pouvez voir vos documents, mais plus les télécharger ni en ajouter. Payez votre abonnement pour tout réactiver." };
     }
     if (info.statut === "actif") {
-      if (d < -15) return { warn: true, text: "Votre abonnement a expiré. Vous pouvez voir et télécharger vos documents, mais plus en ajouter. Payez votre abonnement pour tout réactiver." };
+      if (d < -15) return { warn: true, text: "Votre abonnement a expiré. Vous pouvez voir vos documents, mais plus les télécharger ni en ajouter. Payez votre abonnement pour tout réactiver." };
       if (d < 0) return { warn: true, text: "Votre abonnement est arrivé à échéance. Il vous reste " + plural(15 + d, "jour") + " pour payer avant le passage en lecture seule." };
       if (d <= 7) return { warn: false, text: "Votre abonnement se termine le " + fmtDate(info.echeance) + "." };
       return null;
     }
-    return { warn: true, text: "Votre compte est en lecture seule. Vous pouvez voir et télécharger vos documents. Payez votre abonnement pour tout réactiver." };
+    return { warn: true, text: "Votre compte est en lecture seule. Vous pouvez voir vos documents, mais plus les télécharger ni en ajouter. Payez votre abonnement pour tout réactiver." };
   }
   function render() {
     var tools = appView.querySelector(".tools");
@@ -1659,6 +1661,7 @@ try {
     var f = input.files && input.files[0];
     if (!f) { setNotice(upNotice, "Choisissez d'abord une photo ou un fichier.", "error"); return; }
     if (f.size > MAX_BYTES) { setNotice(upNotice, "Ce fichier dépasse 50 Mo. Choisissez un fichier plus léger.", "error"); return; }
+    if (window.__bfcTrial && docs.length >= 10) { setNotice(upNotice, "Essai gratuit : 10 documents au maximum. Payez votre abonnement pour en ajouter davantage.", "error"); return; }
     if (!(await canRead(f))) { setNotice(upNotice, UNREADABLE, "error"); retryBtn.hidden = true; return; }
 
     var titre = $("titre").value.trim();
@@ -2204,6 +2207,7 @@ try {
 
     btn.addEventListener("click", async function () {
       if (btn.disabled) return;
+      if (window.__bfcLocked && window.__bfcLocked()) { showToast("Téléchargement indisponible : payez votre abonnement pour récupérer vos documents."); return; }
       btn.disabled = true;
       var old = btn.textContent;
       btn.textContent = "Préparation…";
@@ -2421,7 +2425,7 @@ try {
     var form = document.getElementById("upload-form");
     var fileInput = document.getElementById("file");
     if (!form || !fileInput) return;
-    var pages = [], box = null, strip = null, count = null, addBtn = null, MAXSIDE = 2000;
+    var pages = [], box = null, strip = null, count = null, pick0 = null, curCache = null, MAXSIDE = 2000;
 
     function isImgFile(f) { return !!f && /^image\/(jpeg|png|webp)$/.test(f.type); }
     function cur() { var f = fileInput.files && fileInput.files[0]; return isImgFile(f) ? f : null; }
@@ -2430,13 +2434,92 @@ try {
     st.textContent =
       "#pages-box{margin-top:12px;border:1.5px dashed var(--line);border-radius:12px;padding:12px;display:grid;gap:10px}" +
       "#pages-box[hidden]{display:none}" +
-      "#pages-strip{display:flex;gap:8px;overflow-x:auto;padding:2px 0}" +
-      "#pages-strip .pg{position:relative;flex:none;width:58px;height:76px;border-radius:8px;border:1.5px solid var(--line);background:#fff center/cover no-repeat}" +
-      "#pages-strip .pg b{position:absolute;left:3px;bottom:3px;background:var(--pine);color:#fff;font-size:11px;line-height:1;border-radius:999px;padding:3px 6px}" +
-      "#pages-strip .pg button{position:absolute;right:-6px;top:-6px;width:26px;height:26px;border-radius:50%;border:0;background:var(--danger);color:#fff;font-size:15px;line-height:1;padding:0}" +
+      "#pages-strip{display:flex;gap:10px;overflow-x:auto;padding:6px 6px 2px 2px;align-items:center}" +
+      "#pages-strip .pg{position:relative;flex:none;width:64px;height:84px;border-radius:8px;border:1.5px solid var(--line);background:#fff center/cover no-repeat}" +
+      "#pages-strip .pg b{position:absolute;left:3px;top:3px;background:var(--pine);color:#fff;font-size:11px;line-height:1;border-radius:999px;padding:3px 6px}" +
+      "#pages-strip .pg .rm{position:absolute;right:-6px;top:-6px;width:26px;height:26px;border-radius:50%;border:0;background:var(--danger);color:#fff;font-size:15px;line-height:1;padding:0}" +
+      "#pages-strip .pg .mv{position:absolute;bottom:3px;width:24px;height:24px;border-radius:50%;border:0;background:rgba(18,55,42,.88);color:#fff;font-size:12px;line-height:1;padding:0}" +
+      "#pages-strip .pg .mv.l{left:3px}#pages-strip .pg .mv.r{right:3px}" +
+      "#pages-strip .pg-add{flex:none;width:64px;height:64px;border-radius:50%;border:0;background:var(--pine);color:#fff;font-size:36px;font-weight:700;line-height:1;padding:0;box-shadow:0 2px 6px rgba(0,0,0,.25)}" +
+      "#pages-pick0{margin-top:10px}#pages-pick0[hidden]{display:none}" +
+      "#pk-sheet{position:fixed;inset:0;z-index:65;background:var(--paper,#F3F5F2);overflow:auto;padding:16px}#pk-sheet[hidden]{display:none}" +
+      "#pk-sheet .in{max-width:560px;margin:0 auto;display:grid;gap:10px}" +
+      "#pk-sheet label.row{display:flex;gap:12px;align-items:center;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;min-height:44px}" +
+      "#pk-sheet label.row input{width:22px;height:22px;flex:none}" +
       "#pages-count{margin:0;font-weight:600}" +
       "#pages-count small{display:block;font-weight:400;color:var(--muted);margin-top:2px}";
     document.head.appendChild(st);
+
+    var picker = null;
+    function mimeOf(p) {
+      var e = String(p || "").split(".").pop().toLowerCase();
+      return e === "png" ? "image/png" : e === "webp" ? "image/webp" : (e === "jpg" || e === "jpeg") ? "image/jpeg" : "";
+    }
+    function addPage() {
+      var f = cur();
+      if (f) pages.push({ file: f, url: URL.createObjectURL(f) });
+      try { fileInput.value = ""; } catch (e) {}
+      var sb = document.getElementById("scan-box"); if (sb) sb.hidden = true;
+      var pi = document.getElementById("pick-info"); if (pi) pi.textContent = "";
+      refresh();
+      fileInput.setAttribute("accept", "image/*");
+      fileInput.removeAttribute("capture");
+      fileInput.click();
+    }
+    function buildPicker() {
+      if (picker) return picker;
+      picker = document.createElement("div");
+      picker.id = "pk-sheet"; picker.hidden = true;
+      picker.innerHTML = '<div class="in"><h2 style="margin:0">Choisir parmi mes documents</h2>' +
+        '<p class="hint" style="margin:0">Cochez les photos à ajouter à votre document. Les originaux restent dans votre coffre.</p>' +
+        '<div id="pk-list" style="display:grid;gap:8px"></div>' +
+        '<button type="button" class="btn wide" id="pk-ok">Ajouter ces pages</button>' +
+        '<button type="button" class="btn ghost wide" id="pk-x">Fermer</button></div>';
+      document.body.appendChild(picker);
+      picker.querySelector("#pk-x").addEventListener("click", function () { picker.hidden = true; });
+      picker.querySelector("#pk-ok").addEventListener("click", async function () {
+        var btn = this, boxes = picker.querySelectorAll("input[type=checkbox]:checked");
+        if (!boxes.length) { showToast("Cochez au moins un document."); return; }
+        if (pages.length + boxes.length > 40) { showToast("40 pages au maximum."); return; }
+        btn.disabled = true; var old = btn.textContent; btn.textContent = "Chargement…";
+        try {
+          for (var i = 0; i < boxes.length; i++) {
+            var path = boxes[i].getAttribute("data-p"), ti = boxes[i].getAttribute("data-t") || "page";
+            var r = await db.storage.from(BUCKET).createSignedUrl(path, 120);
+            if (r.error) throw r.error;
+            var resp = await fetch(r.data.signedUrl);
+            if (!resp.ok) throw new Error("http");
+            var blob = await resp.blob();
+            var mt = mimeOf(path) || blob.type || "image/jpeg";
+            var file = new File([blob], ti.replace(/[^\w.-]+/g, "_") + "." + (mt === "image/png" ? "png" : mt === "image/webp" ? "webp" : "jpg"), { type: mt });
+            pages.push({ file: file, url: URL.createObjectURL(file) });
+          }
+          picker.hidden = true;
+          refresh();
+        } catch (e) {
+          showToast("Impossible de charger ce document. Réessayez.");
+        }
+        btn.disabled = false; btn.textContent = old;
+      });
+      return picker;
+    }
+    async function openPicker() {
+      var p = buildPicker(), L = p.querySelector("#pk-list");
+      L.innerHTML = '<p>Chargement…</p>';
+      p.hidden = false;
+      var r;
+      try { r = await db.from("documents").select("id,titre,annee,chemin_fichier").order("cree_le", { ascending: false }); } catch (e) { r = { error: e }; }
+      var rows = (r && r.data || []).filter(function (d) { return !!mimeOf(d.chemin_fichier); });
+      if (!rows.length) { L.innerHTML = '<p>Aucune photo enregistrée à assembler.</p>'; return; }
+      L.innerHTML = "";
+      rows.forEach(function (d) {
+        var lab = document.createElement("label"); lab.className = "row";
+        var cb = document.createElement("input"); cb.type = "checkbox";
+        cb.setAttribute("data-p", d.chemin_fichier); cb.setAttribute("data-t", d.titre || "page");
+        var sp = document.createElement("span"); sp.textContent = (d.titre || "Sans titre") + (d.annee ? " (" + d.annee + ")" : "");
+        lab.appendChild(cb); lab.appendChild(sp); L.appendChild(lab);
+      });
+    }
 
     function build() {
       var zone = document.getElementById("pick-zone");
@@ -2445,28 +2528,38 @@ try {
       box.id = "pages-box"; box.hidden = true;
       box.innerHTML = '<div id="pages-strip"></div>' +
         '<p id="pages-count"></p>' +
-        '<button type="button" id="pages-add" class="btn ghost wide">+ Ajouter une page</button>';
+        '<button type="button" id="pages-pick" class="btn ghost wide">Choisir parmi mes documents</button>';
       zone.parentNode.insertBefore(box, zone.nextSibling);
+      pick0 = document.createElement("button");
+      pick0.type = "button"; pick0.id = "pages-pick0"; pick0.className = "btn ghost wide";
+      pick0.textContent = "Assembler des documents déjà enregistrés";
+      zone.parentNode.insertBefore(pick0, box);
+      pick0.addEventListener("click", openPicker);
+      box.querySelector("#pages-pick").addEventListener("click", openPicker);
       strip = box.querySelector("#pages-strip");
       count = box.querySelector("#pages-count");
-      addBtn = box.querySelector("#pages-add");
       strip.addEventListener("click", function (e) {
+        if (e.target.closest("#pages-add")) { addPage(); return; }
         var b = e.target.closest("button[data-i]"); if (!b) return;
-        var p = pages.splice(Number(b.getAttribute("data-i")), 1)[0];
-        if (p) URL.revokeObjectURL(p.url);
+        var i = Number(b.getAttribute("data-i")), act = b.getAttribute("data-a");
+        if (act === "rm") {
+          var p = pages.splice(i, 1)[0];
+          if (p) URL.revokeObjectURL(p.url);
+        } else {
+          var j = act === "l" ? i - 1 : i + 1;
+          if (j >= 0 && j < pages.length) { var t = pages[i]; pages[i] = pages[j]; pages[j] = t; }
+        }
         refresh();
       });
-      addBtn.addEventListener("click", function () {
-        var f = cur();
-        if (f) pages.push({ file: f, url: URL.createObjectURL(f) });
-        try { fileInput.value = ""; } catch (e) {}
-        var sb = document.getElementById("scan-box"); if (sb) sb.hidden = true;
-        var pi = document.getElementById("pick-info"); if (pi) pi.textContent = "";
-        refresh();
-        fileInput.setAttribute("accept", "image/*");
-        fileInput.removeAttribute("capture");
-        fileInput.click();
-      });
+    }
+
+    function curThumb(f) {
+      if (!f) { if (curCache) { URL.revokeObjectURL(curCache.url); curCache = null; } return ""; }
+      if (!curCache || curCache.file !== f) {
+        if (curCache) URL.revokeObjectURL(curCache.url);
+        curCache = { file: f, url: URL.createObjectURL(f) };
+      }
+      return curCache.url;
     }
 
     function refresh() {
@@ -2474,13 +2567,21 @@ try {
       if (!box) return;
       var f = cur();
       box.hidden = !(f || pages.length);
-      strip.innerHTML = pages.map(function (p, i) {
+      if (pick0) pick0.hidden = !box.hidden;
+      var html = pages.map(function (p, i) {
         return '<div class="pg" style="background-image:url(' + p.url + ')"><b>' + (i + 1) + '</b>' +
-          '<button type="button" data-i="' + i + '" aria-label="Retirer cette page">×</button></div>';
+          '<button type="button" class="rm" data-i="' + i + '" data-a="rm" aria-label="Retirer cette page">×</button>' +
+          (i > 0 ? '<button type="button" class="mv l" data-i="' + i + '" data-a="l" aria-label="Déplacer vers la gauche">◀</button>' : '') +
+          (i < pages.length - 1 ? '<button type="button" class="mv r" data-i="' + i + '" data-a="r" aria-label="Déplacer vers la droite">▶</button>' : '') +
+          '</div>';
       }).join("");
+      var u = curThumb(f);
+      if (u) html += '<div class="pg" style="background-image:url(' + u + ')"><b>' + (pages.length + 1) + '</b></div>';
+      html += '<button type="button" class="pg-add" id="pages-add" aria-label="Ajouter une page">+</button>';
+      strip.innerHTML = html;
       var total = pages.length + (f ? 1 : 0);
       count.innerHTML = '<span>Pages</span> <span>' + total + '</span>' +
-        '<small>Toutes les pages seront rassemblées en un seul document PDF.</small>';
+        '<small>Touchez + pour ajouter une page. Toutes les pages seront rassemblées en un seul document PDF.</small>';
     }
 
     function clearPages() {
@@ -2586,6 +2687,111 @@ try {
     window.__bfcBuildPdf = buildPdf;
   })();
 
+  (function () {
+    /* Compte impayé : lecture seule avec filigrane (pas de téléchargement) */
+    var WM = "Abonnement impayé – BFC Safe";
+    var st = document.createElement("style");
+    st.textContent =
+      "#lk-view{position:fixed;inset:0;z-index:70;background:#1d1d1d;display:flex;flex-direction:column}#lk-view[hidden]{display:none}" +
+      "#lk-view .top,#lk-view .bot{flex:none;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 14px;background:#12372A;color:#fff}" +
+      "#lk-view .top b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}" +
+      "#lk-view .bot{font-size:14px}" +
+      "#lk-body{flex:1;overflow:auto;padding:10px;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}" +
+      "#lk-body canvas{display:block;width:100%;max-width:900px;margin:0 auto 10px;background:#fff;pointer-events:none}" +
+      "#lk-body .vid{position:relative;max-width:900px;margin:0 auto}#lk-body video{width:100%;display:block}" +
+      "#lk-body .vid .wm{position:absolute;inset:0;pointer-events:none;display:flex;align-items:center;justify-content:center;color:rgba(255,80,80,.55);font:700 6vw sans-serif;text-align:center;transform:rotate(-20deg)}" +
+      "#lk-body p{color:#fff;text-align:center;padding:20px}";
+    document.head.appendChild(st);
+    var ov = null, urls = [];
+    function ext(p) { return String(p || "").split(".").pop().toLowerCase(); }
+    function burn(cv) {
+      var c = cv.getContext("2d"), w = cv.width, h = cv.height, fs = Math.max(18, Math.round(w / 15));
+      c.save(); c.translate(w / 2, h / 2); c.rotate(-Math.PI / 6);
+      c.font = "700 " + fs + "px sans-serif"; c.fillStyle = "rgba(190,30,30,.30)"; c.textAlign = "center"; c.textBaseline = "middle";
+      var tw = c.measureText(WM).width + fs * 1.5, d = Math.sqrt(w * w + h * h), row = 0;
+      for (var y = -d; y < d; y += fs * 3) { row++; for (var x = -d + (row % 2) * tw / 2; x < d; x += tw) c.fillText(WM, x, y); }
+      c.restore();
+    }
+    function build() {
+      if (ov) return ov;
+      ov = document.createElement("div"); ov.id = "lk-view"; ov.hidden = true;
+      ov.innerHTML = '<div class="top"><b id="lk-t"></b><button type="button" class="btn small" id="lk-x">Fermer</button></div>' +
+        '<div id="lk-body"></div>' +
+        '<div class="bot"><span>Abonnement impayé : lecture seule.</span><button type="button" class="btn small" id="lk-pay">Payer mon abonnement</button></div>';
+      document.body.appendChild(ov);
+      ov.addEventListener("contextmenu", function (e) { e.preventDefault(); });
+      ov.querySelector("#lk-x").addEventListener("click", close);
+      ov.querySelector("#lk-pay").addEventListener("click", function () { close(); if (window.__bfcOpenPay) window.__bfcOpenPay(); });
+      return ov;
+    }
+    function close() {
+      if (!ov) return;
+      ov.hidden = true;
+      ov.querySelector("#lk-body").innerHTML = "";
+      urls.forEach(function (u) { URL.revokeObjectURL(u); }); urls = [];
+    }
+    function loadPdfjs() {
+      if (window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+      return new Promise(function (res, rej) {
+        var s = document.createElement("script");
+        s.src = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js";
+        s.onload = function () {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = "https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js";
+          res(window.pdfjsLib);
+        };
+        s.onerror = function () { rej(new Error("pdfjs")); };
+        document.head.appendChild(s);
+      });
+    }
+    function loadImg(blob) {
+      return new Promise(function (res, rej) {
+        var u = URL.createObjectURL(blob), im = new Image();
+        im.onload = function () { URL.revokeObjectURL(u); res(im); };
+        im.onerror = function () { URL.revokeObjectURL(u); rej(new Error("img")); };
+        im.src = u;
+      });
+    }
+    window.__bfcViewLocked = async function (d) {
+      var v = build(), body = v.querySelector("#lk-body"), e = ext(d.chemin_fichier);
+      v.querySelector("#lk-t").textContent = d.titre || "Document";
+      body.innerHTML = "<p>Chargement…</p>";
+      v.hidden = false;
+      var addMsg = function (t) { body.innerHTML = ""; var p = document.createElement("p"); p.textContent = t; body.appendChild(p); };
+      try {
+        var kind = /^(jpe?g|png|webp|gif|bmp)$/.test(e) ? "img" : e === "pdf" ? "pdf" : /^(mp4|mov|webm|m4v)$/.test(e) ? "vid" : "";
+        if (!kind) { addMsg("Ce type de fichier ne peut pas être affiché tant que l'abonnement n'est pas payé."); return; }
+        var r = await db.storage.from(BUCKET).createSignedUrl(d.chemin_fichier, 120);
+        if (r.error) throw r.error;
+        var resp = await fetch(r.data.signedUrl);
+        if (!resp.ok) throw new Error("http");
+        var blob = await resp.blob();
+        body.innerHTML = "";
+        if (kind === "img") {
+          var im = await loadImg(blob), cv = document.createElement("canvas"), s = Math.min(1, 1800 / Math.max(im.naturalWidth, im.naturalHeight));
+          cv.width = Math.round(im.naturalWidth * s); cv.height = Math.round(im.naturalHeight * s);
+          cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); burn(cv); body.appendChild(cv);
+        } else if (kind === "pdf") {
+          var lib = await loadPdfjs(), pdf = await lib.getDocument({ data: await blob.arrayBuffer() }).promise;
+          for (var n = 1; n <= Math.min(pdf.numPages, 40); n++) {
+            var pg = await pdf.getPage(n), vp = pg.getViewport({ scale: 1.6 }), c2 = document.createElement("canvas");
+            c2.width = Math.round(vp.width); c2.height = Math.round(vp.height);
+            await pg.render({ canvasContext: c2.getContext("2d"), viewport: vp }).promise;
+            burn(c2); body.appendChild(c2);
+            if (v.hidden) return;
+          }
+        } else {
+          var u = URL.createObjectURL(blob); urls.push(u);
+          var w = document.createElement("div"); w.className = "vid";
+          w.innerHTML = '<video controls playsinline controlsList="nodownload noremoteplayback" disablepictureinpicture></video><div class="wm"></div>';
+          w.querySelector("video").src = u; w.querySelector(".wm").textContent = WM;
+          w.querySelector("video").addEventListener("contextmenu", function (ev) { ev.preventDefault(); });
+          body.appendChild(w);
+        }
+      } catch (err) {
+        addMsg("Impossible d'afficher ce document. Réessayez.");
+      }
+    };
+  })();
   (function () {
     /* Installer l'application sur l'écran d'accueil : bouton, bandeau, explications */
     var standalone = (window.matchMedia && matchMedia("(display-mode: standalone)").matches) || navigator.standalone;
@@ -2759,6 +2965,7 @@ try {
     });
     $s("sh-make").addEventListener("click", async function () {
       if (!cur) return;
+      if (window.__bfcLocked && window.__bfcLocked()) { showToast("Téléchargement indisponible : payez votre abonnement pour récupérer vos documents."); return; }
       var mk = this; mk.disabled = true;
       var r;
       try { r = await db.storage.from(BUCKET).createSignedUrl(cur.chemin_fichier, secs); } catch (err) { r = { error: err }; }
@@ -2906,6 +3113,7 @@ try {
 
     $o("off-go").addEventListener("click", async function () {
       if (!cur) return;
+      if (window.__bfcLocked && window.__bfcLocked()) { showToast("Téléchargement indisponible : payez votre abonnement pour récupérer vos documents."); return; }
       var btn = this, d = cur;
       btn.disabled = true;
       var list = [], used = 0;
@@ -3262,6 +3470,7 @@ try {
   });
 
   async function openDoc(d) {
+    if (window.__bfcLocked && window.__bfcLocked() && window.__bfcViewLocked) { window.__bfcViewLocked(d); return; }
     var w = window.open("", "_blank");
     var r = await db.storage.from(BUCKET).createSignedUrl(d.chemin_fichier, 120);
     if (r.error) {
@@ -3778,12 +3987,26 @@ try {
     "Dernier jour de votre essai gratuit.": "Last day of your free trial.",
     "Ensuite, le compte passe en lecture seule tant que l'abonnement n'est pas payé.": "After that, the account becomes read-only until the subscription is paid.",
     "Votre essai est terminé.": "Your trial has ended.",
-    "Vous pouvez voir et télécharger vos documents, mais plus en ajouter.": "You can view and download your documents, but not add more.",
+    "Vous pouvez voir vos documents, mais plus les télécharger ni en ajouter.": "You can view your documents, but no longer download them or add more.",
+    "10 documents au maximum pendant l'essai.": "10 documents maximum during the trial.",
+    "Essai gratuit : 10 documents au maximum. Payez votre abonnement pour en ajouter davantage.": "Free trial: 10 documents maximum. Pay your subscription to add more.",
+    "Téléchargement indisponible : payez votre abonnement pour récupérer vos documents.": "Download unavailable: pay your subscription to get your documents back.",
+    "Abonnement impayé : lecture seule.": "Subscription unpaid: read-only.",
+    "Fermer": "Close",
+    "Touchez + pour ajouter une page.": "Tap + to add a page.",
+    "Cochez les photos à ajouter à votre document. Les originaux restent dans votre coffre.": "Tick the photos to add to your document. The originals stay in your vault.",
+    "Ajouter ces pages": "Add these pages",
+    "Choisir parmi mes documents": "Choose from my documents",
+    "Assembler des documents déjà enregistrés": "Combine documents already saved",
+    "Ajouter une page": "Add a page",
+    "Aucune photo enregistrée à assembler.": "No saved photo to combine.",
+    "Ce type de fichier ne peut pas être affiché tant que l'abonnement n'est pas payé.": "This file type cannot be displayed until the subscription is paid.",
+    "Impossible d'afficher ce document. Réessayez.": "Could not display this document. Try again.",
     "Payez votre abonnement pour tout réactiver.": "Pay your subscription to reactivate everything.",
     "Votre abonnement a expiré.": "Your subscription has expired.",
     "Votre abonnement est arrivé à échéance.": "Your subscription has reached its due date.",
     "Votre compte est en lecture seule.": "Your account is read-only.",
-    "Vous pouvez voir et télécharger vos documents.": "You can view and download your documents.",
+
     "Votre coffre est plein.": "Your vault is full.", "Votre coffre est presque plein.": "Your vault is almost full.",
     "Augmenter mon espace": "Increase my space",
     "Espace en plus": "Extra space",
