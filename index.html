@@ -1452,7 +1452,7 @@ try {
   async function refresh() {
     try {
       var ses = await db.auth.getSession();
-      if (!(ses && ses.data && ses.data.session)) { canAdd = true; isAdmin = false; info = null; render(); return; }
+      if (!(ses && ses.data && ses.data.session)) { canAdd = true; isAdmin = false; info = null; document.body.classList.remove("bfc-locked"); render(); return; }
       var p = await db.rpc("peut_ajouter");
       canAdd = !(p && !p.error && p.data === false);
       var a = await db.rpc("est_admin");
@@ -1460,6 +1460,7 @@ try {
       var ab = await db.from("abonnements").select("statut,echeance");
       info = ab && !ab.error && ab.data && ab.data[0] ? ab.data[0] : null;
     } catch (e) {}
+    document.body.classList.toggle("bfc-locked", !canAdd && !isAdmin);
     render();
   }
   new MutationObserver(function (muts) {
@@ -1778,6 +1779,10 @@ try {
       "#docs .doc .d-txt .meta{font-size:13px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}" +
       "#docs .doc .doc-actions{margin:0;flex:none}" +
       "#docs .doc [data-act=open]{display:none}" +
+      "body.bfc-locked #docs .doc{background:#EEF0EE;border-color:#D5DDD8}" +
+      "body.bfc-locked #docs .doc .d-ico,body.bfc-locked #docs .doc .d-txt strong,body.bfc-locked #docs .doc .d-txt .meta{filter:grayscale(1);opacity:.6}" +
+      "body.bfc-locked #docs .doc .d-txt::after{content:\"En veille \\2013  paiement requis\";display:block;margin-top:4px;font-size:12px;font-weight:700;color:#8A5A00}" +
+      "html[lang=en] body.bfc-locked #docs .doc .d-txt::after{content:\"On hold \\2013  payment required\"}" +
       "#docs .doc [data-act=del]{min-height:44px;min-width:44px;padding:0;font-size:18px;background:transparent;border-color:transparent}";
     document.head.appendChild(s);
 
