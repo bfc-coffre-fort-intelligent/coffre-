@@ -2037,7 +2037,7 @@ try {
     box.id = "signup-consents";
     box.hidden = true;
     box.innerHTML =
-      '<label for="ecole-code" style="margin-top:12px">Code d\'accès donné par votre école, compagnie d\'assurances ou banque <em>(facultatif)</em></label>' +
+      '<label for="ecole-code" style="margin-top:12px">Code d\'abonnement ou code d\'accès (boutique, école, assurance, banque) <em>(facultatif)</em></label>' +
       '<input id="ecole-code" type="text" autocomplete="off" autocapitalize="characters" maxlength="24" placeholder="Ex. K7XM-92QP">' +
       '<label class="chk"><input type="checkbox" id="cgu-chk"><span>J\'accepte les ' + LINKS + '. <em>(obligatoire)</em></span></label>' +
       '<label class="chk"><input type="checkbox" id="ia-chk"><span>' + IA_TXT + ' <em>(facultatif)</em></span></label>';
@@ -4281,11 +4281,11 @@ try {
   var tt = null;
   function toast(t) { var el = $("toast"); if (!el) return; el.textContent = t; el.hidden = false; clearTimeout(tt); tt = setTimeout(function () { el.hidden = true; }, 6000); }
   var MSG = {
-    ok: "Votre abonnement est offert. Votre espace est activé.",
+    ok: "Code accepté. Votre abonnement est activé.",
     inconnu: "Ce code n'existe pas ou n'est plus actif. Vérifiez-le auprès de l'organisation qui vous l'a remis.",
     expire: "L'offre liée à ce code est terminée. Contactez l'organisation qui vous l'a remis.",
     complet: "Le nombre de comptes prévu est atteint. Contactez l'organisation qui vous a remis ce code.",
-    deja: "Votre compte bénéficie déjà d'un abonnement offert.",
+    deja: "Votre compte a déjà un abonnement lié à une organisation.",
     utilise: "Ce code a déjà été utilisé. Demandez un nouveau code à l'organisation qui vous l'a remis.",
     trop: "Trop d'essais. Réessayez dans une heure ou contactez l'organisation qui vous a remis le code.",
     aucun: "Aucun code à appliquer."
@@ -4297,16 +4297,20 @@ try {
     var e = r && !r.error && r.data && r.data[0];
     bar = document.createElement("div"); bar.id = "ecole-bar";
     bar.style.cssText = "margin:10px 0;padding:10px 14px;border-radius:12px;font-size:15px;line-height:1.45;border:1px solid var(--line);background:#fff";
-    if (e) {
+    var lien = '<button type="button" id="ecole-add" style="background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;font:inherit;font-size:14px;min-height:44px;cursor:pointer">';
+    if (e && e.nom === "Boutique BFC Safe") {
+      var fini = String(e.echeance) < new Date().toISOString().slice(0, 10);
+      bar.innerHTML = (fini ? "Votre abonnement s'est terminé le " : "Abonnement actif jusqu'au ") + "<b>" + fd(e.echeance) + "</b>.<br>" + lien + "J'ai un nouveau code (renouveler)</button>";
+    } else if (e) {
       var par = { ecole: "l'école ", assurance: "la compagnie d'assurances ", banque: "la banque " }[e.type] || "";
       bar.innerHTML = "Abonnement offert par " + par + "<b>" + esc(e.nom) + "</b> jusqu'au " + fd(e.echeance) + ".";
     } else {
-      bar.innerHTML = '<button type="button" id="ecole-add" style="background:none;border:0;padding:0;color:var(--muted);text-decoration:underline;font:inherit;font-size:14px;min-height:44px;cursor:pointer">J\'ai un code d\'accès (école, assurance, banque)</button>';
+      bar.innerHTML = lien + "J'ai un code (abonnement, école, assurance, banque)</button>";
     }
     tools.parentNode.insertBefore(bar, tools);
     var b = $("ecole-add");
     if (b) b.addEventListener("click", async function () {
-      var c = window.prompt("Tapez le code d'accès qui vous a été remis :");
+      var c = window.prompt("Tapez le code qui vous a été remis :");
       if (!c || !c.trim()) return;
       var r2 = await db().rpc("rattacher_ecole", { p_code: c.trim() });
       var res = r2 && !r2.error ? r2.data : "erreur";
