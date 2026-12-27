@@ -1,6 +1,6 @@
-/* BFC Safe : service worker v4. L'application s'ouvre tout de suite depuis la mémoire du téléphone,
+/* BFC Safe : service worker v5. L'application s'ouvre tout de suite depuis la mémoire du téléphone,
    puis se met à jour en arrière-plan quand le réseau répond. Les données (documents, comptes) ne sont jamais mises en cache ici. */
-var CACHE = "bfc-shell-v4";
+var CACHE = "bfc-shell-v5";
 var CDN = [
   "https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2",
   "https://cdn.jsdelivr.net/npm/tus-js-client@4.1.0/dist/tus.min.js"
@@ -39,9 +39,11 @@ self.addEventListener("fetch", function (e) {
   var isShell = u.origin === self.location.origin && (r.mode === "navigate" || /\.(html|json|png|js|svg|jpg)$/.test(u.pathname) || u.pathname.slice(-1) === "/");
   if (!isCdn && !isShell) return;
   e.respondWith(caches.open(CACHE).then(function (c) {
-    return c.match(r, { ignoreSearch: true }).then(function (hit) {
+    /* Une seule copie par page : « /?app=1 » et « / » partagent la même, pour que les mises à jour arrivent. */
+    var cle = isCdn ? r : u.origin + u.pathname;
+    return c.match(cle).then(function (hit) {
       var net = fetch(r, { cache: "no-cache" }).then(function (resp) {
-        if (resp && resp.ok) c.put(r, resp.clone());
+        if (resp && resp.ok) c.put(cle, resp.clone());
         return resp;
       }).catch(function () { return null; });
       if (hit) { e.waitUntil(net); return hit; }
